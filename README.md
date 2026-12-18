@@ -22,6 +22,8 @@ npm run build    # version de production dans dist/
 
 ## La Maison
 
+Les chats de la Maison sont des squelettes articulés vus de profil (`src/cat/rig.ts`) : quatre pattes à deux segments placées par cinématique inverse, une tête et une queue en chaîne de segments. La marche, le trot et le galop suivent un vrai cycle de pas.
+
 Sans qu'on les touche, les chats vivent leur vie : ils mangent à la gamelle, font la sieste sur le coussin, se font les griffes, jouent avec la pelote, se font des câlins, se lavent entre eux ou se courent après. Taper le sol les appelle, taper la pelote la lance.
 
 ## Organisation du code
@@ -39,7 +41,7 @@ Sans qu'on les touche, les chats vivent leur vie : ils mangent à la gamelle, fo
 
 ### Ajouter un chat
 
-Dans `src/data/cats.ts`, copier une ligne et l'adapter. Pour voir tous les chats d'un coup pendant le développement, ouvrir `http://localhost:5173/?gallery`.
+Dans `src/data/cats.ts`, copier une ligne et l'adapter. Pour voir tous les chats d'un coup pendant le développement, ouvrir `http://localhost:5173/?gallery`, et pour voir toutes les poses d'un chat articulé : `/?rig=kumo`.
 
 ```ts
 cat('Patapouf', 'commun', 'Un gros câlin sur pattes.', { fur: F.gris, pattern: 'tigre', mark: F.fumee, eyes: E.ambre, body: 'gros' }),

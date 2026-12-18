@@ -75,7 +75,7 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
   const belly = look.belly ?? WHITE
   const lum = luminance(fur)
   const dark = lum < 0.3
-  const outline = dark ? '#060609' : shade(fur, -0.5)
+  const outline = dark ? '#0d0d12' : shade(fur, -0.42)
   const light = shade(fur, dark ? 0.12 : 0.22)
   const deep = shade(fur, -0.22)
   const whisker = lum < 0.55 ? '#f2f2f2' : '#9a9090'
@@ -451,7 +451,7 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
           />
         )}
       </g>
-      {coat !== 'long' && <path d={bodyPath} fill="none" stroke={outline} strokeWidth={1.6} opacity={0.85} />}
+      {coat !== 'long' && <path d={bodyPath} fill="none" stroke={outline} strokeWidth={1.2} opacity={0.45} />}
 
       {/* Pieds arrière qui dépassent */}
       {[-1, 1].map((s) => (
@@ -518,7 +518,7 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
           />
         )}
       </g>
-      <path d={headPath} fill="none" stroke={outline} strokeWidth={1.6} opacity={0.85} />
+      <path d={headPath} fill="none" stroke={outline} strokeWidth={1.2} opacity={0.45} />
 
       {/* Yeux */}
       <g className={mood === 'normal' ? 'cat-eyes' : undefined}>
