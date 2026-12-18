@@ -353,16 +353,7 @@ button {
   background: radial-gradient(circle at 50% 60%, #ff9ab8 18%, transparent 19%), linear-gradient(135deg, #fff5d6, #ffe0b0);
 }
 
-.room-shelf {
-  position: absolute;
-  right: 8%;
-  bottom: 22%;
-  width: 30%;
-  height: 10px;
-  border-radius: 4px;
-  background: #b36a3c;
-  box-shadow: 0 4px 0 #8a4c27;
-}
+
 
 .room-floor {
   position: absolute;
@@ -437,8 +428,130 @@ button {
   animation: walk-bob 0.36s ease-in-out infinite alternate;
 }
 
-.house-cat[data-mode='sleep'] .house-cat-body {
+.house-cat[data-mode='sleep'] .house-cat-body,
+.house-cat[data-mode='nap'] .house-cat-body {
   animation: breathe 2.4s ease-in-out infinite;
+}
+
+.house-cat[data-mode='chase'] .house-cat-body,
+.house-cat[data-mode='flee'] .house-cat-body {
+  animation: walk-bob 0.18s ease-in-out infinite alternate;
+}
+
+.house-cat[data-mode='eat'] .house-cat-body {
+  animation: eat 0.7s ease-in-out infinite;
+}
+
+.house-cat[data-mode='scratch'] .house-cat-body {
+  animation: scratch 0.45s ease-in-out infinite alternate;
+}
+
+.house-cat[data-mode='play'] .house-cat-body {
+  animation: pounce 0.6s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.house-cat[data-mode='groom'] .house-cat-body {
+  animation: groom 0.5s ease-in-out infinite alternate;
+}
+
+.house-cat[data-mode='social-calin'] .house-cat-body {
+  animation: calin 1.2s ease-in-out infinite alternate;
+}
+
+.house-cat[data-mode='social-jeu'] .house-cat-body {
+  animation: playful 0.7s ease-in-out infinite;
+}
+
+.house-cat[data-mode='social-toilette'] .house-cat-body {
+  animation: groom 0.4s ease-in-out infinite alternate;
+}
+
+@keyframes eat {
+  0%,
+  100% {
+    transform: rotate(0) translateY(0);
+  }
+  50% {
+    transform: rotate(-10deg) translateY(6px) scale(1.02, 0.95);
+  }
+}
+
+@keyframes scratch {
+  from {
+    transform: scale(0.98, 1.06) skewX(-6deg);
+  }
+  to {
+    transform: scale(1, 1.14) skewX(6deg) translateY(-4px);
+  }
+}
+
+@keyframes pounce {
+  0% {
+    transform: scale(1.1, 0.85);
+  }
+  40% {
+    transform: translate(18px, -30px) rotate(12deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes groom {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(4deg) scale(1.02, 0.98);
+  }
+}
+
+@keyframes calin {
+  from {
+    transform: rotate(2deg);
+  }
+  to {
+    transform: rotate(9deg) translateX(6px);
+  }
+}
+
+@keyframes playful {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-22px) rotate(-8deg) scale(0.95, 1.08);
+  }
+  60% {
+    transform: scale(1.1, 0.9);
+  }
+}
+
+.furniture {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.furniture svg {
+  width: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.yarn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  will-change: transform;
+}
+
+.yarn svg {
+  width: 100%;
+  height: 100%;
 }
 
 @keyframes walk-bob {
@@ -580,6 +693,11 @@ button {
   border-top-color: #fff;
   border-bottom: 0;
   transform: translateX(-50%);
+}
+
+.bubble-small {
+  font-size: 12px;
+  padding: 4px 9px;
 }
 
 .bubble-purr {

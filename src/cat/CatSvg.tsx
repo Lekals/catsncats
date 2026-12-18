@@ -1,5 +1,6 @@
 import { memo, useId, type ReactNode } from 'react'
 import type { Accessory, Body, CatLook } from '../data/types'
+import { renderAccessories } from './accessories'
 import { luminance, seededRandom, shade } from './color'
 
 export type CatMood = 'normal' | 'joie' | 'dodo'
@@ -16,17 +17,40 @@ interface Props {
   className?: string
 }
 
+/** Proportions d'un chat assis vu de face : tête (hr), demi-largeur (rx) et hauteur (ry) du corps. */
 const BODY: Record<Body, { hr: number; rx: number; ry: number }> = {
-  bebe: { hr: 44, rx: 34, ry: 36 },
-  maigre: { hr: 38, rx: 30, ry: 54 },
-  normal: { hr: 42, rx: 43, ry: 50 },
-  gros: { hr: 45, rx: 62, ry: 52 },
-  grand: { hr: 44, rx: 48, ry: 64 },
+  bebe: { hr: 33, rx: 30, ry: 40 },
+  maigre: { hr: 27, rx: 30, ry: 60 },
+  normal: { hr: 30, rx: 40, ry: 60 },
+  gros: { hr: 32, rx: 55, ry: 58 },
+  grand: { hr: 32, rx: 45, ry: 70 },
 }
 
-const WHITE = '#f8f5f0'
+const WHITE = '#f6f2ec'
 const GROUND = 212
 const CX = 100
+
+type P = [number, number]
+
+/** Tache organique : contour lissé passant par des points tirés autour d'un centre. */
+function blob(cx: number, cy: number, r: number, rnd: () => number, n = 7, squash = 1) {
+  const pts: P[] = Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2
+    const d = r * (0.7 + rnd() * 0.5)
+    return [cx + Math.cos(a) * d, cy + Math.sin(a) * d * squash]
+  })
+  const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  let d = `M ${mid(pts[n - 1], pts[0]).join(' ')}`
+  for (let i = 0; i < n; i++) d += ` Q ${pts[i].join(' ')} ${mid(pts[i], pts[(i + 1) % n]).join(' ')}`
+  return d + ' Z'
+}
+
+/** Rayure effilée (croissant) entre deux points, courbée de `bend`. */
+function stripe(x0: number, y0: number, x1: number, y1: number, bend: number, w: number) {
+  const mx = (x0 + x1) / 2
+  const my = (y0 + y1) / 2 + bend
+  return `M ${x0} ${y0} Q ${mx} ${my - w} ${x1} ${y1} Q ${mx} ${my + w} ${x0} ${y0} Z`
+}
 
 function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true, className }: Props) {
   const uid = useId().replace(/:/g, '')
@@ -43,165 +67,178 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
   const hr = base.hr * (0.95 + rnd() * 0.1)
   const rx = base.rx * (0.94 + rnd() * 0.12)
   const ry = base.ry
-  const earScale = 0.9 + rnd() * 0.2
-  const tailCurl = rnd() > 0.5 ? 1 : -1
+  const earScale = 0.9 + rnd() * 0.22
+  const tailUp = rnd() > 0.5
 
   const fur = look.fur
   const mark = look.mark ?? shade(fur, -0.35)
   const belly = look.belly ?? WHITE
-  const dark = luminance(fur) < 0.3
-  const outline = dark ? '#0b0b10' : shade(fur, -0.55)
-  const whisker = dark ? '#d8d8d8' : '#4a4040'
-  const innerEar = coat === 'nu' ? shade(fur, -0.12) : dark ? '#b56a80' : '#f5a3b5'
+  const lum = luminance(fur)
+  const dark = lum < 0.3
+  const outline = dark ? '#060609' : shade(fur, -0.5)
+  const light = shade(fur, dark ? 0.12 : 0.22)
+  const deep = shade(fur, -0.22)
+  const whisker = lum < 0.55 ? '#f2f2f2' : '#9a9090'
+  const nose = coat === 'nu' ? shade(fur, -0.2) : lum < 0.25 ? '#3b2e33' : lum < 0.5 ? '#9c6a72' : '#e08a9b'
+  const innerEar = coat === 'nu' ? shade(fur, -0.1) : dark ? '#7a4a58' : '#f0a3b2'
 
-  const bodyCy = GROUND - ry
-  const bodyTop = bodyCy - ry
-  const cy = bodyTop + hr * 0.3 // centre de la tête
-  const hrx = hr * (body === 'gros' ? 1.2 : 1.13)
-  const ny = cy + hr * 0.3 // nez
+  // ───── Géométrie ─────
+  const top = GROUND - ry * 1.72 // ligne des épaules
+  const W = hr * (body === 'gros' ? 1.28 : 1.15) // demi-largeur de la tête aux joues
+  const H = hr
+  const cy = top - hr * 0.3 // centre de la tête
+  const nw = hr * 0.78 // demi-largeur du cou
+  const ny = cy + H * 0.36 // nez
+  const legX = Math.max(9, rx * 0.24)
+  const pawY = GROUND - 5
 
-  const er = hr * (eyeShape === 'grands' ? 0.26 : 0.2) * (body === 'bebe' ? 1.12 : 1)
-  const ex = hr * 0.42
-  const ey = cy - hr * 0.02
+  const ew = hr * 0.23 * (eyeShape === 'grands' ? 1.18 : 1) * (body === 'bebe' ? 1.1 : 1)
+  const eh = ew * 0.8
+  const ex = W * 0.4
+  const ey = cy - H * 0.04
 
   const lightBelly = pattern === 'smoking' || pattern === 'bicolore'
-  const pawColor =
-    pattern === 'smoking' || pattern === 'bicolore' || pattern === 'chaussettes'
-      ? belly
-      : pattern === 'points'
-        ? mark
-        : fur
+  const whiteFeet = lightBelly || pattern === 'chaussettes'
+  const legColor = pattern === 'points' ? mark : fur
+  const earFill = pattern === 'points' || pattern === 'masque' ? mark : fur
+  const earDark = luminance(earFill) < 0.3
 
-  const ids = {
-    body: `b${uid}`,
-    head: `h${uid}`,
-    aura: `a${uid}`,
-    eyeL: `el${uid}`,
-    eyeR: `er${uid}`,
+  const id = (k: string) => `${k}${uid}`
+
+  const bodyPath = `M ${CX - nw} ${top}
+    C ${CX - rx * 0.78} ${top + ry * 0.25} ${CX - rx * 0.96} ${GROUND - ry * 0.78} ${CX - rx} ${GROUND - ry * 0.36}
+    C ${CX - rx * 1.02} ${GROUND - ry * 0.06} ${CX - rx * 0.86} ${GROUND} ${CX - rx * 0.6} ${GROUND}
+    L ${CX + rx * 0.6} ${GROUND}
+    C ${CX + rx * 0.86} ${GROUND} ${CX + rx * 1.02} ${GROUND - ry * 0.06} ${CX + rx} ${GROUND - ry * 0.36}
+    C ${CX + rx * 0.96} ${GROUND - ry * 0.78} ${CX + rx * 0.78} ${top + ry * 0.25} ${CX + nw} ${top}
+    Q ${CX} ${top - 10} ${CX - nw} ${top} Z`
+
+  const headPath = `M ${CX} ${cy - H}
+    C ${CX + W * 0.62} ${cy - H} ${CX + W * 0.96} ${cy - H * 0.5} ${CX + W} ${cy + H * 0.08}
+    C ${CX + W * 1.02} ${cy + H * 0.58} ${CX + W * 0.55} ${cy + H * 0.95} ${CX} ${cy + H * 0.97}
+    C ${CX - W * 0.55} ${cy + H * 0.95} ${CX - W * 1.02} ${cy + H * 0.58} ${CX - W} ${cy + H * 0.08}
+    C ${CX - W * 0.96} ${cy - H * 0.5} ${CX - W * 0.62} ${cy - H} ${CX} ${cy - H} Z`
+
+  // Joues ébouriffées (poils sur le contour bas de la tête)
+  const cheekFluff = (s: number, big: boolean) => {
+    const k = big ? 1.6 : 1
+    const x0 = CX + s * W * 0.98
+    const y0 = cy + H * 0.05
+    return `M ${x0} ${y0} l ${s * 5 * k} ${7 * k} l ${-s * 4 * k} ${1 * k} l ${s * 5 * k} ${8 * k} l ${-s * 6 * k} 0 l ${s * 3 * k} ${7 * k} L ${CX + s * W * 0.55} ${cy + H * 0.85} Z`
   }
+  const cheekColor = pattern === 'smoking' || pattern === 'bicolore' ? belly : fur
 
   // ───── Queue ─────
-  const tsx = CX + rx * 0.7
-  const tsy = GROUND - 14
-  const tailPath = `M ${tsx} ${tsy} C ${tsx + 40} ${tsy + 4}, ${tsx + 48} ${tsy - 46}, ${tsx + 26 + tailCurl * 4} ${tsy - 70} q -8 -10 -${4 + tailCurl * 3} -14`
-  const tailW = coat === 'long' ? 20 : coat === 'nu' ? 8 : 12
-  const tailColor = pattern === 'points' ? mark : fur
+  const tailW = coat === 'long' ? 15 : coat === 'nu' ? 6 : 9
+  const tailColor = pattern === 'points' || pattern === 'masque' ? mark : fur
+  const tailPath = tailUp
+    ? `M ${CX + rx * 0.78} ${GROUND - 10} C ${CX + rx + 30} ${GROUND - 4} ${CX + rx + 34} ${GROUND - 48} ${CX + rx + 16} ${GROUND - 78} q -6 -10 -2 -18`
+    : `M ${CX + rx * 0.85} ${GROUND - 12} C ${CX + rx * 1.05} ${GROUND + 6} ${CX + rx * 0.2} ${GROUND + 8} ${CX - rx * 0.55} ${GROUND + 1} q -10 -2 -12 -9`
+  const tailOutline = luminance(tailColor) < 0.3 ? '#060609' : shade(tailColor, -0.5)
 
-  // ───── Oreilles ─────
-  const ear = (side: -1 | 1) => {
-    const s = side
-    const k = earScale * (ears === 'grandes' ? 1.3 : ears === 'pliees' ? 0.7 : 1)
-    const bx1 = CX + s * hr * 0.98
-    const by1 = cy - hr * 0.3
-    const bx2 = CX + s * hr * 0.18
-    const by2 = cy - hr * 0.92
-    const tx = CX + s * hr * (ears === 'grandes' ? 1.05 : 0.88)
-    const ty = cy - hr * (0.92 + 0.62 * k)
-    const outer =
-      ears === 'pliees'
-        ? `M ${bx1} ${by1} Q ${CX + s * hr * 0.9} ${cy - hr * 1.15} ${CX + s * hr * 0.55} ${cy - hr * 1.12} Q ${CX + s * hr * 0.75} ${cy - hr * 0.88} ${CX + s * hr * 0.95} ${cy - hr * 0.78} L ${bx2} ${by2} Z`
-        : `M ${bx1} ${by1} Q ${tx + s * 2} ${ty + 6} ${tx} ${ty} Q ${tx - s * 6} ${ty + 4} ${bx2} ${by2} Z`
-    const inner =
-      ears === 'pliees'
-        ? ''
-        : `M ${CX + s * hr * 0.82} ${cy - hr * 0.5} Q ${tx + s * 1} ${ty + 12} ${tx - s * 3} ${ty + 10} Q ${tx - s * 8} ${ty + 12} ${CX + s * hr * 0.38} ${cy - hr * 0.85} Z`
-    const earFill = pattern === 'points' ? mark : fur
-    return (
-      <g key={`ear${s}`}>
-        <path d={outer} fill={earFill} stroke={outline} strokeWidth={3} strokeLinejoin="round" />
-        {inner && <path d={inner} fill={innerEar} opacity={0.9} />}
-        {ears === 'plumets' && (
-          <path
-            d={`M ${tx} ${ty} l ${s * 3} -12 M ${tx} ${ty} l ${s * -3} -10 M ${tx} ${ty} l ${s * 8} -8`}
-            stroke={outline}
-            strokeWidth={2.2}
-            strokeLinecap="round"
-          />
-        )}
-      </g>
-    )
-  }
+  const tail = (
+    <g className={tailUp ? 'cat-tail' : undefined} style={{ transformOrigin: `${CX + rx * 0.8}px ${GROUND - 10}px` }}>
+      <path d={tailPath} stroke={tailOutline} strokeWidth={tailW + 3} strokeLinecap="round" fill="none" opacity={0.85} />
+      <path d={tailPath} stroke={tailColor} strokeWidth={tailW} strokeLinecap="round" fill="none" />
+      <path d={tailPath} stroke={shade(tailColor, 0.2)} strokeWidth={tailW * 0.35} strokeLinecap="round" fill="none" opacity={0.35} transform="translate(0 -2)" />
+      {pattern === 'tigre' && (
+        <path d={tailPath} stroke={mark} strokeWidth={tailW} strokeLinecap="butt" strokeDasharray="4 9" fill="none" />
+      )}
+    </g>
+  )
 
   // ───── Motifs ─────
   const bodyPattern: ReactNode[] = []
   const headPattern: ReactNode[] = []
+  const legPattern: ReactNode[] = []
 
   if (pattern === 'tigre') {
-    for (let i = 0; i < 4; i++) {
-      const y = bodyTop + ry * 0.55 + i * ry * 0.28
+    for (let i = 0; i < 5; i++) {
+      const y = top + ry * 0.35 + i * ry * 0.26
       for (const s of [-1, 1]) {
-        const x0 = CX + s * (rx + 6)
+        const len = rx * (0.45 + rnd() * 0.2)
         bodyPattern.push(
-          <path
-            key={`ts${i}${s}`}
-            d={`M ${x0} ${y} Q ${CX + s * rx * 0.55} ${y + 7} ${CX + s * rx * (0.28 + rnd() * 0.15)} ${y + 1}`}
-            stroke={mark}
-            strokeWidth={6}
-            strokeLinecap="round"
-            fill="none"
-          />,
+          <path key={`ts${i}${s}`} d={stripe(CX + s * (rx + 4), y, CX + s * (rx + 4 - len), y + 6 + rnd() * 6, -4, 3.2)} fill={mark} />,
         )
       }
     }
-    // Le « M » sur le front
+    for (let i = 0; i < 3; i++) {
+      const y = GROUND - ry * 0.75 + i * ry * 0.18
+      for (const s of [-1, 1]) {
+        legPattern.push(<path key={`tl${i}${s}`} d={stripe(CX + s * (legX - 7), y, CX + s * (legX + 7), y + 2, 2, 2)} fill={mark} />)
+      }
+    }
+    // Le « M » du front et les traits de mascara
     headPattern.push(
-      <path
-        key="tm"
-        d={`M ${CX} ${cy - hr * 1.02} L ${CX} ${cy - hr * 0.55} M ${CX - hr * 0.22} ${cy - hr * 1} L ${CX - hr * 0.16} ${cy - hr * 0.6} M ${CX + hr * 0.22} ${cy - hr * 1} L ${CX + hr * 0.16} ${cy - hr * 0.6}`}
-        stroke={mark}
-        strokeWidth={5}
-        strokeLinecap="round"
-      />,
+      <path key="tm1" d={stripe(CX, cy - H * 1.02, CX, cy - H * 0.45, 0, 2.6)} fill={mark} />,
+      <path key="tm2" d={stripe(CX - W * 0.22, cy - H * 0.98, CX - W * 0.12, cy - H * 0.5, 0, 2.4)} fill={mark} />,
+      <path key="tm3" d={stripe(CX + W * 0.22, cy - H * 0.98, CX + W * 0.12, cy - H * 0.5, 0, 2.4)} fill={mark} />,
     )
     for (const s of [-1, 1]) {
       headPattern.push(
-        <path
-          key={`tc${s}`}
-          d={`M ${CX + s * hrx * 1.05} ${cy + hr * 0.05} l ${-s * hr * 0.32} ${hr * 0.06} M ${CX + s * hrx * 1.05} ${cy + hr * 0.28} l ${-s * hr * 0.28} ${hr * 0.02}`}
-          stroke={mark}
-          strokeWidth={4.5}
-          strokeLinecap="round"
-        />,
+        <path key={`te${s}`} d={stripe(CX + s * (ex + ew * 0.9), ey + 1, CX + s * W * 1.02, ey + H * 0.12, 3, 2)} fill={mark} />,
+        <path key={`tc${s}`} d={stripe(CX + s * W * 0.62, cy + H * 0.32, CX + s * W * 1.02, cy + H * 0.3, 3, 2.2)} fill={mark} />,
       )
     }
   } else if (pattern === 'taches') {
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 11; i++) {
+      const s = i % 2 ? 1 : -1
       bodyPattern.push(
-        <circle
-          key={`sb${i}`}
-          cx={CX + (rnd() * 2 - 1) * rx * 0.95}
-          cy={bodyTop + ry * 0.45 + rnd() * ry * 1.4}
-          r={4 + rnd() * 6}
-          fill={mark}
-        />,
+        <path key={`sb${i}`} d={blob(CX + s * rx * (0.35 + rnd() * 0.6), top + ry * 0.3 + rnd() * ry * 1.35, 3.5 + rnd() * 4.5, rnd, 6, 0.75)} fill={mark} />,
       )
     }
-    for (let i = 0; i < 3; i++) {
-      headPattern.push(
-        <circle
-          key={`sh${i}`}
-          cx={CX + (rnd() * 2 - 1) * hrx * 0.85}
-          cy={cy - hr * 0.5 - rnd() * hr * 0.4}
-          r={3 + rnd() * 5}
-          fill={mark}
-        />,
-      )
+    for (let i = 0; i < 4; i++) {
+      const s = i % 2 ? 1 : -1
+      headPattern.push(<path key={`sh${i}`} d={blob(CX + s * W * (0.2 + rnd() * 0.5), cy - H * (0.5 + rnd() * 0.35), 2 + rnd() * 3, rnd, 6)} fill={mark} />)
     }
   } else if (pattern === 'calico') {
     const s = rnd() > 0.5 ? 1 : -1
+    const second = look.belly ?? shade(mark, -0.35)
     bodyPattern.push(
-      <ellipse key="c1" cx={CX + s * rx * 0.6} cy={bodyTop + ry * 0.7} rx={rx * 0.6} ry={ry * 0.5} fill={mark} />,
-      <ellipse key="c2" cx={CX - s * rx * 0.7} cy={bodyCy + ry * 0.4} rx={rx * 0.45} ry={ry * 0.45} fill={look.belly ?? shade(mark, -0.3)} />,
+      <path key="c1" d={blob(CX + s * rx * 0.6, top + ry * 0.55, rx * 0.55, rnd, 8, 1.2)} fill={mark} />,
+      <path key="c2" d={blob(CX - s * rx * 0.7, GROUND - ry * 0.4, rx * 0.4, rnd, 8, 1.1)} fill={second} />,
     )
     headPattern.push(
-      <ellipse key="c3" cx={CX - s * hr * 0.6} cy={cy - hr * 0.55} rx={hr * 0.7} ry={hr * 0.55} fill={mark} />,
+      <path key="c3" d={blob(CX - s * W * 0.55, cy - H * 0.55, W * 0.55, rnd, 8, 0.9)} fill={mark} />,
+      <path key="c4" d={blob(CX + s * W * 0.7, cy - H * 0.75, W * 0.3, rnd, 7)} fill={second} />,
     )
   } else if (pattern === 'bicolore') {
-    bodyPattern.push(<ellipse key="bb" cx={CX} cy={bodyCy + ry * 0.55} rx={rx * 0.85} ry={ry * 0.9} fill={belly} />)
+    bodyPattern.push(
+      <path key="bb" d={`M ${CX - rx * 0.55} ${GROUND} Q ${CX - rx * 0.6} ${top + ry * 0.2} ${CX} ${top - 4} Q ${CX + rx * 0.6} ${top + ry * 0.2} ${CX + rx * 0.55} ${GROUND} Z`} fill={belly} />,
+    )
   } else if (pattern === 'smoking') {
-    bodyPattern.push(<ellipse key="sb" cx={CX} cy={bodyCy + ry * 0.2} rx={rx * 0.42} ry={ry * 0.85} fill={belly} />)
-  } else if (pattern === 'points') {
-    bodyPattern.push(<ellipse key="pb" cx={CX} cy={GROUND} rx={rx * 1.2} ry={ry * 0.28} fill={mark} opacity={0.6} />)
+    bodyPattern.push(
+      <path
+        key="sb"
+        d={`M ${CX - nw * 0.8} ${top - 2} Q ${CX} ${top + 4} ${CX + nw * 0.8} ${top - 2} Q ${CX + rx * 0.4} ${GROUND - ry * 0.7} ${CX} ${GROUND - ry * 0.42} Q ${CX - rx * 0.4} ${GROUND - ry * 0.7} ${CX - nw * 0.8} ${top - 2} Z`}
+        fill={belly}
+      />,
+    )
+  } else if (pattern === 'masque') {
+    // Dos et flancs foncés, calotte foncée avec une liste blanche au milieu
+    for (const s of [-1, 1]) {
+      bodyPattern.push(
+        <path key={`ms${s}`} d={blob(CX + s * rx * 0.95, top + ry * 0.65, rx * 0.42, rnd, 8, 1.6)} fill={mark} />,
+      )
+      headPattern.push(
+        <path
+          key={`mh${s}`}
+          d={`M ${CX + s * 4} ${cy - H * 1.1} Q ${CX + s * W * 0.25} ${cy - H * 0.55} ${CX + s * ex * 0.6} ${ey - eh * 1.4} Q ${CX + s * (ex + ew)} ${ey - eh * 2} ${CX + s * W * 0.98} ${ey + eh * 1.5} L ${CX + s * W * 1.2} ${cy - H * 1.2} Z`}
+          fill={mark}
+        />,
+      )
+    }
+  }
+
+  // Liste blanche sur le front (par-dessus le motif)
+  if (look.blaze) {
+    headPattern.push(
+      <path
+        key="blaze"
+        d={`M ${CX - W * 0.18} ${cy - H * 1.05} Q ${CX - 4} ${cy - H * 0.3} ${CX - 3} ${ny - 4} L ${CX + 3} ${ny - 4} Q ${CX + 4} ${cy - H * 0.3} ${CX + W * 0.24} ${cy - H * 1.05} Z`}
+        fill={belly}
+      />,
+    )
   }
 
   // ───── Yeux ─────
@@ -209,532 +246,279 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
     const x = CX + side * ex
     const y = ey
     const col = side === 1 && look.eyes2 ? look.eyes2 : look.eyes
-    const clip = side === -1 ? ids.eyeL : ids.eyeR
+    const clip = id(side === -1 ? 'el' : 'er')
+    const tilt = ew * 0.16
+    // coin interne (vers le nez) un peu plus bas que le coin externe
+    const xi = x - side * ew
+    const xo = x + side * ew
+    const almond = `M ${xi} ${y + tilt} Q ${x - side * ew * 0.1} ${y - eh * 1.85} ${xo} ${y - tilt} Q ${x + side * ew * 0.1} ${y + eh * 1.75} ${xi} ${y + tilt} Z`
+
     if (mood === 'joie') {
-      return (
-        <path
-          key={`e${side}`}
-          d={`M ${x - er} ${y + 3} Q ${x} ${y - er * 1.3} ${x + er} ${y + 3}`}
-          stroke={outline === '#0b0b10' ? '#111' : outline}
-          strokeWidth={3.5}
-          strokeLinecap="round"
-          fill="none"
-        />
-      )
+      return <path key={`e${side}`} d={`M ${xi} ${y + 2} Q ${x} ${y - eh * 1.2} ${xo} ${y}`} stroke="#141014" strokeWidth={2.6} strokeLinecap="round" fill="none" />
     }
     if (mood === 'dodo') {
-      return (
-        <path
-          key={`e${side}`}
-          d={`M ${x - er} ${y} Q ${x} ${y + er * 0.9} ${x + er} ${y}`}
-          stroke="#111"
-          strokeWidth={3}
-          strokeLinecap="round"
-          fill="none"
-        />
-      )
+      return <path key={`e${side}`} d={`M ${xi} ${y} Q ${x} ${y + eh * 0.9} ${xo} ${y - tilt}`} stroke="#141014" strokeWidth={2.4} strokeLinecap="round" fill="none" />
     }
     if (eyeShape === 'points') {
       return (
         <g key={`e${side}`}>
-          <ellipse cx={x} cy={y + 2} rx={hr * 0.08} ry={hr * 0.1} fill="#111" />
-          <circle cx={x - 1.5} cy={y - 0.5} r={1.6} fill="#fff" />
+          <ellipse cx={x} cy={y + 2} rx={hr * 0.09} ry={hr * 0.11} fill="#111" />
+          <circle cx={x - 1.2} cy={y} r={1.4} fill="#fff" />
         </g>
       )
     }
     const round = eyeShape === 'grands'
     return (
-      <g key={`e${side}`} className="cat-eye">
-        <clipPath id={clip}>
-          <ellipse cx={x} cy={y} rx={er} ry={er * 1.05} />
-        </clipPath>
-        <ellipse cx={x} cy={y} rx={er} ry={er * 1.05} fill={col} />
+      <g key={`e${side}`}>
+        <defs>
+          <clipPath id={clip}>
+            <path d={almond} />
+          </clipPath>
+          <radialGradient id={`${clip}g`} cx="50%" cy="60%" r="60%">
+            <stop offset="0%" stopColor={shade(col, 0.45)} />
+            <stop offset="55%" stopColor={col} />
+            <stop offset="100%" stopColor={shade(col, -0.45)} />
+          </radialGradient>
+        </defs>
+        <path d={almond} fill={`url(#${clip}g)`} />
         <g clipPath={`url(#${clip})`}>
-          <ellipse cx={x} cy={y + er * 0.5} rx={er} ry={er * 0.6} fill={shade(col, 0.25)} opacity={0.6} />
-          {round ? (
-            <circle cx={x} cy={y + 1} r={er * 0.58} fill="#111" />
-          ) : (
-            <ellipse cx={x} cy={y} rx={er * 0.28} ry={er * 0.85} fill="#111" />
-          )}
-          <circle cx={x - er * 0.35} cy={y - er * 0.4} r={er * (round ? 0.32 : 0.26)} fill="#fff" />
-          {round && <circle cx={x + er * 0.32} cy={y + er * 0.35} r={er * 0.13} fill="#fff" />}
-          {eyeShape === 'endormis' && (
-            <rect x={x - er - 2} y={y - er * 1.2} width={er * 2 + 4} height={er * 1.15} fill={fur} />
-          )}
+          {round ? <circle cx={x} cy={y + 0.5} r={eh * 0.62} fill="#0c0a0c" /> : <ellipse cx={x} cy={y} rx={ew * 0.17} ry={eh * 0.95} fill="#0c0a0c" />}
+          {/* ombre de la paupière */}
+          <path d={`M ${xi - 2} ${y - eh * 1.2} H ${xo + 2} V ${y - eh * 0.45} Q ${x} ${y - eh * 0.15} ${xi - 2} ${y - eh * 0.45} Z`} fill="#000" opacity={0.22} />
+          {eyeShape === 'endormis' && <rect x={x - ew - 3} y={y - eh * 1.4} width={ew * 2 + 6} height={eh * 1.25} fill={fur} />}
           {eyeShape === 'mechants' && (
-            <path
-              d={`M ${x - er - 2} ${y - er * (side === -1 ? 0.75 : 0.05)} L ${x + er + 2} ${y - er * (side === -1 ? 0.05 : 0.75)} L ${x + er + 2} ${y - er - 4} L ${x - er - 2} ${y - er - 4} Z`}
-              fill={fur}
-            />
+            <path d={`M ${xi - side * 2} ${y - eh * 0.15} L ${xo + side * 2} ${y - eh * 0.95} L ${xo + side * 2} ${y - eh * 2} L ${xi - side * 2} ${y - eh * 2} Z`} fill={fur} />
           )}
+          <circle cx={x - side * ew * 0.25} cy={y - eh * 0.35} r={ew * (round ? 0.24 : 0.17)} fill="#fff" opacity={0.95} />
+          <circle cx={x + side * ew * 0.25} cy={y + eh * 0.35} r={ew * 0.08} fill="#fff" opacity={0.7} />
         </g>
-        <ellipse cx={x} cy={y} rx={er} ry={er * 1.05} fill="none" stroke="#111" strokeWidth={2.2} />
+        <path d={almond} fill="none" stroke="#141014" strokeWidth={1.8} strokeLinejoin="round" />
         {eyeShape === 'endormis' && (
-          <path d={`M ${x - er - 2} ${y - er * 0.05} L ${x + er + 2} ${y - er * 0.05}`} stroke="#111" strokeWidth={2.6} strokeLinecap="round" />
+          <path d={`M ${xi - side} ${y - eh * 0.15} Q ${x} ${y - eh * 0.4} ${xo + side} ${y - eh * 0.3}`} stroke="#141014" strokeWidth={2.2} fill="none" strokeLinecap="round" />
         )}
-        {eyeShape === 'mechants' && (
+        {eyeShape === 'mechants' && <path d={`M ${xi - side * 3} ${y - eh * 0.2} L ${xo + side * 3} ${y - eh * 1.05}`} stroke="#141014" strokeWidth={2.4} strokeLinecap="round" />}
+      </g>
+    )
+  }
+
+  // ───── Oreilles ─────
+  const ear = (s: -1 | 1) => {
+    const k = earScale * (ears === 'grandes' ? 1.35 : 1)
+    const b1: P = [CX + s * W * 0.9, cy - H * 0.32]
+    const b2: P = [CX + s * W * 0.2, cy - H * 0.9]
+    const tip: P = [CX + s * W * (ears === 'grandes' ? 0.98 : 0.84), cy - H * (0.92 + 0.78 * k)]
+    const eo = earDark ? '#060609' : shade(earFill, -0.5)
+    if (ears === 'pliees') {
+      return (
+        <path
+          key={`ear${s}`}
+          d={`M ${b1[0]} ${b1[1]} Q ${CX + s * W * 0.85} ${cy - H * 1.18} ${CX + s * W * 0.45} ${cy - H * 1.08} Q ${CX + s * W * 0.62} ${cy - H * 0.88} ${CX + s * W * 0.82} ${cy - H * 0.76} L ${b2[0]} ${b2[1]} Z`}
+          fill={earFill}
+          stroke={eo}
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+        />
+      )
+    }
+    const inner = `M ${CX + s * W * 0.78} ${cy - H * 0.5} Q ${tip[0]} ${tip[1] + 14} ${tip[0] - s * 2} ${tip[1] + 9} Q ${tip[0] - s * 8} ${tip[1] + 14} ${CX + s * W * 0.34} ${cy - H * 0.86} Z`
+    return (
+      <g key={`ear${s}`}>
+        <path
+          d={`M ${b1[0]} ${b1[1]} Q ${tip[0] + s * 3} ${tip[1] + 10} ${tip[0]} ${tip[1]} Q ${tip[0] - s * 7} ${tip[1] + 8} ${b2[0]} ${b2[1]} Z`}
+          fill={earFill}
+          stroke={eo}
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+        />
+        <path d={inner} fill={earDark ? '#7a4a58' : innerEar} />
+        {coat !== 'nu' && (
           <path
-            d={`M ${x - er - 3} ${y - er * (side === -1 ? 0.8 : 0.0)} L ${x + er + 3} ${y - er * (side === -1 ? 0.0 : 0.8)}`}
-            stroke="#111"
-            strokeWidth={3}
+            d={`M ${CX + s * W * 0.62} ${cy - H * 0.62} l ${s * 3} -10 M ${CX + s * W * 0.52} ${cy - H * 0.7} l ${s * 2} -11 M ${CX + s * W * 0.7} ${cy - H * 0.56} l ${s * 4} -8`}
+            stroke={earDark ? '#b5aab0' : WHITE}
+            strokeWidth={1.2}
             strokeLinecap="round"
+            opacity={0.85}
           />
+        )}
+        {ears === 'plumets' && (
+          <path d={`M ${tip[0]} ${tip[1]} l ${s * 2} -10 M ${tip[0]} ${tip[1]} l ${-s * 3} -8 M ${tip[0]} ${tip[1]} l ${s * 6} -6`} stroke={mark} strokeWidth={1.8} strokeLinecap="round" />
         )}
       </g>
     )
   }
 
   // ───── Accessoires ─────
-  const gold = '#ffcc33'
-  const goldDark = '#b8860b'
-  const neckY = cy + hr * 0.95
-  const back: ReactNode[] = []
-  const front: ReactNode[] = []
-  const onBody: ReactNode[] = []
-
-  if (acc.has('arc-en-ciel')) {
-    const colors = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#af52de']
-    colors.forEach((c, i) =>
-      back.push(
-        <path
-          key={`rb${i}`}
-          d={`M ${CX - rx * 0.4} ${bodyCy - 25 + i * 8} q -20 -6 -40 0 t -40 0 t -40 0`}
-          stroke={c}
-          strokeWidth={8.5}
-          fill="none"
-        />,
-      ),
-    )
-  }
-  if (acc.has('cape')) {
-    back.push(
-      <path
-        key="cape"
-        d={`M ${CX - hr * 0.7} ${neckY - 4} Q ${CX - rx - 22} ${GROUND - 20} ${CX - rx - 18} ${GROUND + 2} L ${CX + rx + 18} ${GROUND + 2} Q ${CX + rx + 22} ${GROUND - 20} ${CX + hr * 0.7} ${neckY - 4} Z`}
-        fill="#c1121f"
-        stroke="#7a0a12"
-        strokeWidth={3}
-      />,
-    )
-  }
-  if (acc.has('collier') || acc.has('grelot')) {
-    onBody.push(
-      <path
-        key="col"
-        d={`M ${CX - hr * 0.62} ${neckY - 4} Q ${CX} ${neckY + 10} ${CX + hr * 0.62} ${neckY - 4}`}
-        stroke="#e63946"
-        strokeWidth={7}
-        strokeLinecap="round"
-        fill="none"
-      />,
-    )
-    if (acc.has('grelot')) {
-      onBody.push(
-        <g key="bell">
-          <circle cx={CX} cy={neckY + 12} r={8} fill={gold} stroke={goldDark} strokeWidth={2} />
-          <path d={`M ${CX - 5} ${neckY + 13} L ${CX + 5} ${neckY + 13}`} stroke={goldDark} strokeWidth={2} />
-          <circle cx={CX} cy={neckY + 16} r={1.8} fill={goldDark} />
-        </g>,
-      )
-    } else {
-      onBody.push(<circle key="tag" cx={CX} cy={neckY + 9} r={5} fill={gold} stroke={goldDark} strokeWidth={1.5} />)
-    }
-  }
-  if (acc.has('echarpe')) {
-    onBody.push(
-      <g key="scarf">
-        <path
-          d={`M ${CX + hr * 0.3} ${neckY} l 6 34 l 14 -3 l -8 -32 Z`}
-          fill="#e63946"
-          stroke="#9b1d27"
-          strokeWidth={2}
-        />
-        <path
-          d={`M ${CX - hr * 0.72} ${neckY - 6} Q ${CX} ${neckY + 14} ${CX + hr * 0.72} ${neckY - 6}`}
-          stroke="#e63946"
-          strokeWidth={13}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <path
-          d={`M ${CX - hr * 0.5} ${neckY} Q ${CX} ${neckY + 13} ${CX + hr * 0.5} ${neckY}`}
-          stroke="#fff"
-          strokeWidth={2.5}
-          strokeDasharray="5 6"
-          fill="none"
-        />
-      </g>,
-    )
-  }
-  if (acc.has('cravate')) {
-    onBody.push(
-      <g key="tie">
-        <path
-          d={`M ${CX} ${neckY + 6} l -7 7 l 7 40 l 7 -40 Z`}
-          fill="#c1121f"
-          stroke="#6d0a10"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-        <path d={`M ${CX - 7} ${neckY - 1} h 14 l -4 9 h -6 Z`} fill="#c1121f" stroke="#6d0a10" strokeWidth={2} />
-      </g>,
-    )
-  }
-  if (acc.has('noeud-pap')) {
-    onBody.push(
-      <g key="bowtie">
-        <path
-          d={`M ${CX} ${neckY + 4} l -16 -9 v 18 Z M ${CX} ${neckY + 4} l 16 -9 v 18 Z`}
-          fill="#222"
-          stroke="#000"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-        <circle cx={CX} cy={neckY + 4} r={4.5} fill="#e63946" />
-      </g>,
-    )
-  }
-
-  if (acc.has('lunettes')) {
-    front.push(
-      <g key="glasses" fill="rgba(255,255,255,0.18)" stroke="#2b2b2b" strokeWidth={2.6}>
-        <rect x={CX - ex - er * 1.4} y={ey - er * 1.25} width={er * 2.8} height={er * 2.5} rx={er * 0.6} />
-        <rect x={CX + ex - er * 1.4} y={ey - er * 1.25} width={er * 2.8} height={er * 2.5} rx={er * 0.6} />
-        <path d={`M ${CX - ex + er * 1.4} ${ey - er * 0.3} Q ${CX} ${ey - er * 0.9} ${CX + ex - er * 1.4} ${ey - er * 0.3}`} fill="none" />
-      </g>,
-    )
-  }
-  if (acc.has('lunettes-noires')) {
-    front.push(
-      <g key="shades">
-        <path
-          d={`M ${CX - ex - er * 1.5} ${ey - er * 0.9} h ${er * 3} q 0 ${er * 2.2} ${-er * 1.5} ${er * 2.2} q ${-er * 1.5} 0 ${-er * 1.5} ${-er * 2.2} Z`}
-          fill="#111"
-        />
-        <path
-          d={`M ${CX + ex - er * 1.5} ${ey - er * 0.9} h ${er * 3} q 0 ${er * 2.2} ${-er * 1.5} ${er * 2.2} q ${-er * 1.5} 0 ${-er * 1.5} ${-er * 2.2} Z`}
-          fill="#111"
-        />
-        <path d={`M ${CX - ex + er * 1.5} ${ey - er * 0.7} H ${CX + ex - er * 1.5}`} stroke="#111" strokeWidth={3} />
-        <path d={`M ${CX - ex - er * 0.9} ${ey - er * 0.4} l ${er * 0.7} 0`} stroke="#fff" strokeWidth={2} opacity={0.7} strokeLinecap="round" />
-        <path d={`M ${CX + ex - er * 0.9} ${ey - er * 0.4} l ${er * 0.7} 0`} stroke="#fff" strokeWidth={2} opacity={0.7} strokeLinecap="round" />
-      </g>,
-    )
-  }
-  if (acc.has('bandana')) {
-    front.push(
-      <g key="bandana">
-        <path
-          d={`M ${CX - hrx * 0.98} ${cy - hr * 0.35} Q ${CX - hr * 0.2} ${cy - hr * 1.45} ${CX + hrx * 0.98} ${cy - hr * 0.35} Q ${CX} ${cy - hr * 0.62} ${CX - hrx * 0.98} ${cy - hr * 0.35} Z`}
-          fill="#d62839"
-          stroke="#7d1220"
-          strokeWidth={2.5}
-        />
-        <path d={`M ${CX + hrx * 0.95} ${cy - hr * 0.38} l 14 -4 l -4 12 Z`} fill="#d62839" stroke="#7d1220" strokeWidth={2} />
-        <circle cx={CX - hr * 0.3} cy={cy - hr * 0.78} r={2.5} fill="#fff" />
-        <circle cx={CX + hr * 0.15} cy={cy - hr * 0.86} r={2.5} fill="#fff" />
-        <circle cx={CX + hr * 0.55} cy={cy - hr * 0.62} r={2.5} fill="#fff" />
-      </g>,
-    )
-  }
-  if (acc.has('lune')) {
-    front.push(
-      <path
-        key="moon"
-        d={`M ${CX - 3} ${cy - hr * 0.78} a 11 11 0 1 0 6 20 a 8.5 8.5 0 1 1 -6 -20 Z`}
-        fill={gold}
-        stroke={goldDark}
-        strokeWidth={1}
-        transform={`rotate(-30 ${CX} ${cy - hr * 0.6})`}
-      />,
-    )
-  }
-  if (acc.has('fleur')) {
-    const fx = CX + hr * 0.72
-    const fy = cy - hr * 0.78
-    front.push(
-      <g key="flower">
-        {[0, 72, 144, 216, 288].map((a) => (
-          <circle
-            key={a}
-            cx={fx + Math.cos((a * Math.PI) / 180) * 6}
-            cy={fy + Math.sin((a * Math.PI) / 180) * 6}
-            r={5.5}
-            fill="#ff6fa3"
-            stroke="#c2185b"
-            strokeWidth={1}
-          />
-        ))}
-        <circle cx={fx} cy={fy} r={4} fill={gold} />
-      </g>,
-    )
-  }
-  if (acc.has('noeud')) {
-    const bx = CX + hr * 0.62
-    const by = cy - hr * 0.82
-    const bowColor = '#ff2e63'
-    front.push(
-      <g key="bow" transform={`rotate(20 ${bx} ${by})`}>
-        <path
-          d={`M ${bx} ${by} q -18 -16 -20 0 q 2 16 20 0 Z M ${bx} ${by} q 18 -16 20 0 q -2 16 -20 0 Z`}
-          fill={bowColor}
-          stroke="#a0153e"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-        <circle cx={bx} cy={by} r={5} fill={bowColor} stroke="#a0153e" strokeWidth={2} />
-      </g>,
-    )
-  }
-  if (acc.has('cornes')) {
-    for (const s of [-1, 1]) {
-      front.push(
-        <path
-          key={`horn${s}`}
-          d={`M ${CX + s * hr * 0.3} ${cy - hr * 0.86} Q ${CX + s * hr * 0.42} ${cy - hr * 1.55} ${CX + s * hr * 0.75} ${cy - hr * 1.7} Q ${CX + s * hr * 0.6} ${cy - hr * 1.25} ${CX + s * hr * 0.62} ${cy - hr * 0.78} Z`}
-          fill="#2a0505"
-          stroke="#ff2a00"
-          strokeWidth={1.8}
-          strokeLinejoin="round"
-        />,
-      )
-    }
-  }
-  if (acc.has('casque')) {
-    front.push(
-      <g key="headphones">
-        <path
-          d={`M ${CX - hrx * 1.02} ${cy - hr * 0.05} Q ${CX - hrx} ${cy - hr * 1.45} ${CX} ${cy - hr * 1.4} Q ${CX + hrx} ${cy - hr * 1.45} ${CX + hrx * 1.02} ${cy - hr * 0.05}`}
-          stroke="#333"
-          strokeWidth={6}
-          fill="none"
-          strokeLinecap="round"
-        />
-        <rect x={CX - hrx * 1.02 - 9} y={cy - hr * 0.3} width={16} height={hr * 0.6} rx={7} fill="#ff4d8d" stroke="#333" strokeWidth={2.5} />
-        <rect x={CX + hrx * 1.02 - 7} y={cy - hr * 0.3} width={16} height={hr * 0.6} rx={7} fill="#ff4d8d" stroke="#333" strokeWidth={2.5} />
-      </g>,
-    )
-  }
-  if (acc.has('couronne')) {
-    const w = hr * 0.5
-    const by = cy - hr * 0.88
-    front.push(
-      <g key="crown">
-        <path
-          d={`M ${CX - w} ${by} L ${CX - w - 3} ${by - 24} L ${CX - w / 2} ${by - 11} L ${CX} ${by - 28} L ${CX + w / 2} ${by - 11} L ${CX + w + 3} ${by - 24} L ${CX + w} ${by} Z`}
-          fill={gold}
-          stroke={goldDark}
-          strokeWidth={2.2}
-          strokeLinejoin="round"
-        />
-        <circle cx={CX} cy={by - 7} r={3.5} fill="#e63946" />
-        <circle cx={CX - w + 4} cy={by - 6} r={2.5} fill="#3ea7ff" />
-        <circle cx={CX + w - 4} cy={by - 6} r={2.5} fill="#3ea7ff" />
-      </g>,
-    )
-  }
-  if (acc.has('aureole')) {
-    front.push(
-      <ellipse key="halo" cx={CX} cy={cy - hr * 1.5} rx={hr * 0.62} ry={hr * 0.16} fill="none" stroke={gold} strokeWidth={5} className="cat-halo" />,
-    )
-  }
-  if (acc.has('chapeau-sorciere')) {
-    const by = cy - hr * 0.78
-    front.push(
-      <g key="witch">
-        <path
-          d={`M ${CX - hr * 0.6} ${by} Q ${CX - hr * 0.2} ${by - hr * 0.6} ${CX + hr * 0.1} ${by - hr * 1.4} Q ${CX + hr * 0.35} ${by - hr * 1.15} ${CX + hr * 0.75} ${by - hr * 1.0} Q ${CX + hr * 0.4} ${by - hr * 0.5} ${CX + hr * 0.6} ${by} Z`}
-          fill="#2d2350"
-          stroke="#140f26"
-          strokeWidth={2.5}
-          strokeLinejoin="round"
-        />
-        <ellipse cx={CX} cy={by} rx={hr * 1.15} ry={hr * 0.2} fill="#2d2350" stroke="#140f26" strokeWidth={2.5} />
-        <path d={`M ${CX - hr * 0.55} ${by - 6} Q ${CX} ${by - 1} ${CX + hr * 0.55} ${by - 6}`} stroke="#2e8b57" strokeWidth={6} fill="none" />
-      </g>,
-    )
-  }
-  if (acc.has('chapeau-plume')) {
-    const by = cy - hr * 0.8
-    front.push(
-      <g key="musk" transform={`rotate(-12 ${CX} ${by})`}>
-        <path
-          d={`M ${CX - hr * 0.3} ${by - hr * 0.1} Q ${CX - hr * 1.3} ${by - hr * 1.2} ${CX - hr * 1.15} ${by - hr * 0.35}`}
-          stroke="#ff4d4d"
-          strokeWidth={9}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <path d={`M ${CX - hr * 0.55} ${by} Q ${CX - hr * 0.55} ${by - hr * 0.75} ${CX} ${by - hr * 0.75} Q ${CX + hr * 0.55} ${by - hr * 0.75} ${CX + hr * 0.55} ${by} Z`} fill="#7a4a24" stroke="#3d2410" strokeWidth={2.5} />
-        <ellipse cx={CX} cy={by} rx={hr * 1.25} ry={hr * 0.2} fill="#7a4a24" stroke="#3d2410" strokeWidth={2.5} />
-        <path d={`M ${CX - hr * 0.53} ${by - 6} H ${CX + hr * 0.53}`} stroke={gold} strokeWidth={4} />
-      </g>,
-    )
-  }
-
+  const { back, onBody, front } = renderAccessories(acc, { CX, GROUND, cy, hr: H, hrx: W, ex, ey, er: ew, neckY: cy + H * 0.92, rx, bodyCy: GROUND - ry })
   const boots = acc.has('bottes')
-  const pawY = GROUND - 7
-  const pawX = rx * 0.36
+
+  // Pattes avant : deux colonnes du poitrail jusqu'au sol
+  const legTop = GROUND - ry * 0.95
+  const legSide = (s: number) =>
+    `M ${CX + s * legX - 9} ${legTop} Q ${CX + s * legX - 7} ${pawY - 14} ${CX + s * legX - 8.5} ${pawY - 2} Q ${CX + s * legX} ${pawY + 5} ${CX + s * legX + 8.5} ${pawY - 2} Q ${CX + s * legX + 7} ${pawY - 14} ${CX + s * legX + 9} ${legTop}`
+  const leg = (s: number) => `${legSide(s)} Z`
+
+  const padColor = lightBelly || look.belly || pattern === 'masque' ? belly : light
 
   return (
-    <svg
-      viewBox="0 -10 220 230"
-      className={className}
-      style={silhouette ? { filter: 'brightness(0)', opacity: 0.22 } : undefined}
-      aria-hidden
-    >
+    <svg viewBox="0 -10 220 230" className={className} style={silhouette ? { filter: 'brightness(0)', opacity: 0.22 } : undefined} aria-hidden>
       <defs>
-        <clipPath id={ids.body}>
-          <ellipse cx={CX} cy={bodyCy} rx={rx} ry={ry} />
+        <clipPath id={id('b')}>
+          <path d={bodyPath} />
         </clipPath>
-        <clipPath id={ids.head}>
-          <ellipse cx={CX} cy={cy} rx={hrx} ry={hr} />
+        <clipPath id={id('h')}>
+          <path d={headPath} />
         </clipPath>
+        <clipPath id={id('l')}>
+          <path d={leg(-1)} />
+          <path d={leg(1)} />
+        </clipPath>
+        <radialGradient id={id('gb')} cx="50%" cy="30%" r="75%">
+          <stop offset="0%" stopColor={light} />
+          <stop offset="55%" stopColor={fur} />
+          <stop offset="100%" stopColor={deep} />
+        </radialGradient>
+        <radialGradient id={id('gh')} cx="50%" cy="62%" r="70%">
+          <stop offset="0%" stopColor={light} />
+          <stop offset="60%" stopColor={fur} />
+          <stop offset="100%" stopColor={deep} />
+        </radialGradient>
+        <radialGradient id={id('gp')} cx="50%" cy="65%" r="55%">
+          <stop offset="0%" stopColor={mark} />
+          <stop offset="100%" stopColor={mark} stopOpacity={0} />
+        </radialGradient>
         {look.aura && (
-          <radialGradient id={ids.aura}>
-            <stop offset="0%" stopColor={look.aura} stopOpacity={0.75} />
-            <stop offset="60%" stopColor={look.aura} stopOpacity={0.25} />
+          <radialGradient id={id('a')}>
+            <stop offset="0%" stopColor={look.aura} stopOpacity={0.7} />
+            <stop offset="60%" stopColor={look.aura} stopOpacity={0.22} />
             <stop offset="100%" stopColor={look.aura} stopOpacity={0} />
           </radialGradient>
         )}
       </defs>
 
-      {look.aura && showAura && !silhouette && (
-        <circle cx={CX} cy={GROUND - 85} r={108} fill={`url(#${ids.aura})`} className="cat-aura" />
-      )}
+      {look.aura && showAura && !silhouette && <circle cx={CX} cy={GROUND - 85} r={108} fill={`url(#${id('a')})`} className="cat-aura" />}
 
       {/* ombre au sol */}
-      <ellipse cx={CX} cy={GROUND + 2} rx={rx + 14} ry={7} fill="#000" opacity={0.18} />
+      <ellipse cx={CX} cy={GROUND + 1} rx={rx + 16} ry={7} fill="#000" opacity={0.2} />
 
       {back}
+      {tailUp && tail}
 
-      {/* Queue */}
-      <g className="cat-tail" style={{ transformOrigin: `${tsx}px ${tsy}px` }}>
-        <path d={tailPath} stroke={outline} strokeWidth={tailW + 5} strokeLinecap="round" fill="none" />
-        <path d={tailPath} stroke={tailColor} strokeWidth={tailW} strokeLinecap="round" fill="none" />
-        {pattern === 'tigre' && (
-          <path d={tailPath} stroke={mark} strokeWidth={tailW} strokeLinecap="butt" strokeDasharray="5 11" fill="none" />
-        )}
-      </g>
-
-      {/* Fourrure longue : contour ébouriffé */}
+      {/* Fourrure longue : silhouette ébouriffée */}
       {coat === 'long' &&
         [true, false].map((withStroke) =>
-          Array.from({ length: 18 }, (_, i) => {
-            const a = Math.PI * (0.85 + (i / 17) * 1.3) // côtés + haut du corps
+          Array.from({ length: 14 }, (_, i) => {
+            const t = i / 13
+            const s = i % 2 ? 1 : -1
+            const yy = top + 6 + t * (GROUND - top - 16)
+            const xx = CX + s * (rx * (0.75 + 0.27 * Math.sin(Math.PI * (0.2 + t * 0.75))) + 1)
+            const c = pattern === 'masque' && t < 0.6 ? mark : fur
             return (
-              <circle
+              <path
                 key={`fl${withStroke}${i}`}
-                cx={CX + Math.cos(a) * rx * 0.96}
-                cy={bodyCy + Math.sin(a) * ry * 0.94}
-                r={10}
-                fill={fur}
-                stroke={withStroke ? outline : 'none'}
-                strokeWidth={3}
+                d={`M ${xx - s * 10} ${yy - 9} Q ${xx + s * 9} ${yy - 5} ${xx + s * 3} ${yy + 1} Q ${xx + s * 10} ${yy + 5} ${xx - s * 1} ${yy + 10} L ${xx - s * 12} ${yy + 6} Z`}
+                fill={c}
+                stroke={withStroke ? (luminance(c) < 0.3 ? '#060609' : outline) : 'none'}
+                strokeWidth={1.6}
+                strokeLinejoin="round"
               />
             )
           }),
         )}
 
       {/* Corps */}
-      <ellipse cx={CX} cy={bodyCy} rx={rx} ry={ry} fill={fur} />
-      <g clipPath={`url(#${ids.body})`}>
+      <path d={bodyPath} fill={`url(#${id('gb')})`} />
+      <g clipPath={`url(#${id('b')})`}>
         {bodyPattern}
+        {pattern === 'points' && <ellipse cx={CX} cy={GROUND} rx={rx * 1.2} ry={ry * 0.35} fill={mark} opacity={0.55} />}
+        {/* cuisses arrière */}
+        {[-1, 1].map((s) => (
+          <path
+            key={`th${s}`}
+            d={`M ${CX + s * rx * 1.02} ${GROUND - ry * 0.62} Q ${CX + s * rx * 0.35} ${GROUND - ry * 0.55} ${CX + s * rx * 0.45} ${GROUND}`}
+            stroke={outline}
+            strokeWidth={1.6}
+            fill="none"
+            opacity={0.45}
+          />
+        ))}
+        {/* ombre de la tête sur le poitrail */}
+        <ellipse cx={CX} cy={top + 6} rx={W * 0.9} ry={14} fill="#000" opacity={0.16} />
         {coat === 'long' && (
           <path
-            d={`M ${CX - hr * 0.6} ${neckY - 6} l 8 18 l 8 -12 l 8 16 l 8 -14 l 8 16 l 8 -12 l 8 18 l 6 -26`}
-            fill={lightBelly ? belly : shade(fur, 0.15)}
+            d={`M ${CX - nw * 0.9} ${top} l 6 20 l 6 -12 l 6 18 l 6 -14 l 6 19 l 6 -15 l 6 18 l 6 -12 l 6 18 l ${nw * 1.8 - 60} -32 Z`}
+            fill={lightBelly ? belly : light}
+            opacity={0.9}
           />
         )}
       </g>
-      {coat !== 'long' && <ellipse cx={CX} cy={bodyCy} rx={rx} ry={ry} fill="none" stroke={outline} strokeWidth={3} />}
-      {/* séparation des pattes arrière */}
-      <path
-        d={`M ${CX - rx * 0.62} ${GROUND - ry * 0.55} Q ${CX - rx * 0.3} ${GROUND - ry * 0.25} ${CX - rx * 0.5} ${GROUND - 2}`}
-        stroke={outline}
-        strokeWidth={2.5}
-        fill="none"
-        opacity={0.55}
-        strokeLinecap="round"
-      />
-      <path
-        d={`M ${CX + rx * 0.62} ${GROUND - ry * 0.55} Q ${CX + rx * 0.3} ${GROUND - ry * 0.25} ${CX + rx * 0.5} ${GROUND - 2}`}
-        stroke={outline}
-        strokeWidth={2.5}
-        fill="none"
-        opacity={0.55}
-        strokeLinecap="round"
-      />
+      {coat !== 'long' && <path d={bodyPath} fill="none" stroke={outline} strokeWidth={1.6} opacity={0.85} />}
+
+      {/* Pieds arrière qui dépassent */}
+      {[-1, 1].map((s) => (
+        <ellipse key={`bf${s}`} cx={CX + s * rx * 0.66} cy={GROUND - 3} rx={11} ry={5} fill={whiteFeet ? belly : legColor} stroke={outline} strokeWidth={1.4} />
+      ))}
 
       {/* Pattes avant */}
-      {[-1, 1].map((s) =>
-        boots ? (
+      {boots ? (
+        [-1, 1].map((s) => (
           <g key={`boot${s}`}>
-            <path
-              d={`M ${CX + s * pawX - 11} ${pawY - 22} h 22 v 20 q 0 8 -8 8 h -14 q -6 0 -6 -6 Z`}
-              fill="#5a3214"
-              stroke="#2b1708"
-              strokeWidth={2.5}
-              strokeLinejoin="round"
-            />
-            <rect x={CX + s * pawX - 13} y={pawY - 28} width={26} height={9} rx={3} fill="#7a4a24" stroke="#2b1708" strokeWidth={2.5} />
+            <path d={leg(s)} fill={fur} stroke={outline} strokeWidth={1.4} />
+            <path d={`M ${CX + s * legX - 10} ${pawY - 24} h 20 v 20 q 0 8 -8 8 h -12 q -6 0 -6 -6 Z`} fill="#5a3214" stroke="#2b1708" strokeWidth={2} strokeLinejoin="round" />
+            <rect x={CX + s * legX - 12} y={pawY - 30} width={24} height={8} rx={3} fill="#7a4a24" stroke="#2b1708" strokeWidth={2} />
           </g>
-        ) : (
-          <g key={`paw${s}`}>
-            <ellipse cx={CX + s * pawX} cy={pawY} rx={12} ry={8} fill={pawColor} stroke={outline} strokeWidth={2.5} />
-            <path
-              d={`M ${CX + s * pawX - 3} ${pawY + 1} v 5 M ${CX + s * pawX + 3} ${pawY + 1} v 5`}
-              stroke={outline}
-              strokeWidth={1.6}
-              opacity={0.6}
-            />
+        ))
+      ) : (
+        <>
+          {[-1, 1].map((s) => (
+            <path key={`leg${s}`} d={leg(s)} fill={legColor} />
+          ))}
+          <g clipPath={`url(#${id('l')})`}>
+            {legPattern}
+            {whiteFeet && <rect x={CX - legX - 12} y={pattern === 'chaussettes' ? pawY - 12 : legTop - 4} width={legX * 2 + 24} height={GROUND} fill={belly} />}
           </g>
-        ),
+          {[-1, 1].map((s) => (
+            <g key={`legl${s}`}>
+              <path d={legSide(s)} fill="none" stroke={outline} strokeWidth={1.3} opacity={0.55} />
+              <path d={`M ${CX + s * legX - 3} ${pawY - 1} v 4 M ${CX + s * legX + 3} ${pawY - 1} v 4`} stroke={outline} strokeWidth={1.2} opacity={0.55} />
+            </g>
+          ))}
+        </>
       )}
+
+      {!tailUp && tail}
 
       {onBody}
 
       {/* Oreilles puis tête */}
       {ear(-1)}
       {ear(1)}
-      {coat === 'long' &&
+      {coat !== 'nu' &&
         [-1, 1].map((s) => (
-          <path
-            key={`ruff${s}`}
-            d={`M ${CX + s * hrx * 0.8} ${cy + hr * 0.1} l ${s * 16} ${hr * 0.12} l ${-s * 8} ${hr * 0.12} l ${s * 12} ${hr * 0.14} l ${-s * 18} ${hr * 0.08} Z`}
-            fill={fur}
-            stroke={outline}
-            strokeWidth={2.5}
-            strokeLinejoin="round"
-          />
+          <path key={`ch${s}`} d={cheekFluff(s, coat === 'long')} fill={cheekColor} stroke={outline} strokeWidth={1.4} strokeLinejoin="round" />
         ))}
-      <ellipse cx={CX} cy={cy} rx={hrx} ry={hr} fill={fur} />
-      <g clipPath={`url(#${ids.head})`}>
-        {headPattern}
-        {pattern === 'points' && (
-          <ellipse cx={CX} cy={cy + hr * 0.35} rx={hr * 0.65} ry={hr * 0.6} fill={mark} opacity={0.85} />
-        )}
+      <path d={headPath} fill={`url(#${id('gh')})`} />
+      <g clipPath={`url(#${id('h')})`}>
+        {pattern === 'points' && <ellipse cx={CX} cy={cy + H * 0.35} rx={W * 0.8} ry={H * 0.75} fill={`url(#${id('gp')})`} />}
+        {/* chanfrein clair entre les yeux et le nez */}
+        <ellipse cx={CX} cy={cy + H * 0.05} rx={W * 0.16} ry={H * 0.4} fill={light} opacity={0.35} />
         {(lightBelly || look.belly) && pattern !== 'calico' && (
           <>
-            <ellipse cx={CX} cy={cy + hr * 0.58} rx={hr * 0.62} ry={hr * 0.42} fill={belly} />
-            {pattern === 'bicolore' && <path d={`M ${CX} ${cy - hr * 0.6} L ${CX - 7} ${cy + hr * 0.3} L ${CX + 7} ${cy + hr * 0.3} Z`} fill={belly} />}
+            <ellipse cx={CX} cy={cy + H * 0.72} rx={W * 0.55} ry={H * 0.4} fill={belly} />
+            {pattern === 'bicolore' && <path d={`M ${CX} ${cy - H * 0.7} L ${CX - 8} ${cy + H * 0.4} L ${CX + 8} ${cy + H * 0.4} Z`} fill={belly} />}
           </>
         )}
+        {headPattern}
         {coat === 'nu' && (
           <path
-            d={`M ${CX - 10} ${cy - hr * 0.62} q 10 -5 20 0 M ${CX - 13} ${cy - hr * 0.5} q 13 -6 26 0`}
+            d={`M ${CX - 9} ${cy - H * 0.62} q 9 -4 18 0 M ${CX - 12} ${cy - H * 0.48} q 12 -5 24 0 M ${CX - 7} ${cy - H * 0.76} q 7 -3 14 0`}
             stroke={shade(fur, -0.25)}
-            strokeWidth={2}
+            strokeWidth={1.4}
             fill="none"
             strokeLinecap="round"
           />
         )}
       </g>
-      <ellipse cx={CX} cy={cy} rx={hrx} ry={hr} fill="none" stroke={outline} strokeWidth={3} />
-
-      {/* Joues roses */}
-      <ellipse cx={CX - ex - er * 0.4} cy={ny + 3} rx={7} ry={4} fill="#ff7aa2" opacity={0.35} />
-      <ellipse cx={CX + ex + er * 0.4} cy={ny + 3} rx={7} ry={4} fill="#ff7aa2" opacity={0.35} />
+      <path d={headPath} fill="none" stroke={outline} strokeWidth={1.6} opacity={0.85} />
 
       {/* Yeux */}
       <g className={mood === 'normal' ? 'cat-eyes' : undefined}>
@@ -742,48 +526,62 @@ function CatSvgInner({ look, seed, mood = 'normal', silhouette, showAura = true,
         {eye(1)}
       </g>
 
-      {/* Nez, bouche, moustaches */}
+      {/* Coussinets de moustaches */}
+      {[-1, 1].map((s) => (
+        <g key={`pad${s}`}>
+          <ellipse cx={CX + s * hr * 0.17} cy={ny + H * 0.15} rx={hr * 0.2} ry={hr * 0.14} fill={padColor} opacity={0.75} />
+          {[0, 1, 2].map((i) => (
+            <circle key={i} cx={CX + s * hr * (0.13 + i * 0.07)} cy={ny + H * (0.1 + (i % 2) * 0.08)} r={0.9} fill={dark ? '#000' : outline} opacity={0.5} />
+          ))}
+        </g>
+      ))}
+
+      {/* Marques foncées sur le museau */}
+      {acc.has('tache-nez') && <path d={blob(CX + 2, ny + 7, hr * 0.13, rnd, 6, 0.8)} fill={mark} />}
+      {acc.has('moustache') && (
+        <path
+          d={`M ${CX - W * 0.5} ${ny + 6} Q ${CX - W * 0.3} ${ny + H * 0.62} ${CX} ${ny + H * 0.42} Q ${CX + W * 0.3} ${ny + H * 0.62} ${CX + W * 0.5} ${ny + 6} Q ${CX + W * 0.3} ${ny + H * 0.45} ${CX} ${ny + H * 0.3} Q ${CX - W * 0.3} ${ny + H * 0.45} ${CX - W * 0.5} ${ny + 6} Z`}
+          fill={mark}
+        />
+      )}
+
+      {/* Nez et bouche */}
       <path
-        d={`M ${CX - 5} ${ny - 3} L ${CX + 5} ${ny - 3} L ${CX} ${ny + 3} Z`}
-        fill="#f07c98"
-        stroke="#c4506d"
-        strokeWidth={1.8}
-        strokeLinejoin="round"
+        d={`M ${CX - hr * 0.13} ${ny - 3} Q ${CX} ${ny - 5.5} ${CX + hr * 0.13} ${ny - 3} Q ${CX + hr * 0.1} ${ny + 1} ${CX} ${ny + 3} Q ${CX - hr * 0.1} ${ny + 1} ${CX - hr * 0.13} ${ny - 3} Z`}
+        fill={nose}
+        stroke={shade(nose, -0.35)}
+        strokeWidth={1}
       />
+      <ellipse cx={CX - 1.5} cy={ny - 2.6} rx={2} ry={1} fill="#fff" opacity={0.35} />
       {acc.has('sourire') ? (
         <path
-          d={`M ${CX - hr * 0.62} ${ny + 2} Q ${CX} ${ny + hr * 0.75} ${CX + hr * 0.62} ${ny + 2} Q ${CX} ${ny + hr * 0.3} ${CX - hr * 0.62} ${ny + 2} Z`}
+          d={`M ${CX - W * 0.62} ${ny + 2} Q ${CX} ${ny + H * 0.85} ${CX + W * 0.62} ${ny + 2} Q ${CX} ${ny + H * 0.35} ${CX - W * 0.62} ${ny + 2} Z`}
           fill="#fff"
           stroke="#111"
-          strokeWidth={2.4}
+          strokeWidth={2}
           strokeLinejoin="round"
         />
       ) : mood === 'joie' ? (
+        <path d={`M ${CX - 6} ${ny + 6} Q ${CX} ${ny + 16} ${CX + 6} ${ny + 6} Z`} fill="#d9566f" stroke="#2a1a1e" strokeWidth={1.4} strokeLinejoin="round" />
+      ) : (
         <path
-          d={`M ${CX - 8} ${ny + 6} Q ${CX} ${ny + 20} ${CX + 8} ${ny + 6} Z`}
-          fill="#e8587a"
-          stroke="#111"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-      ) : eyeShape === 'points' && acc.has('noeud') ? null : (
-        <path
-          d={`M ${CX} ${ny + 3} v 4 M ${CX - 9} ${ny + 7} Q ${CX - 4} ${ny + 12} ${CX} ${ny + 7} Q ${CX + 4} ${ny + 12} ${CX + 9} ${ny + 7}`}
-          stroke="#111"
-          strokeWidth={2}
+          d={`M ${CX} ${ny + 3} v 3.5 M ${CX - 7} ${ny + 7} Q ${CX - 3} ${ny + 10} ${CX} ${ny + 6.5} Q ${CX + 3} ${ny + 10} ${CX + 7} ${ny + 7}`}
+          stroke={dark ? '#000' : shade(fur, -0.6)}
+          strokeWidth={1.4}
           fill="none"
           strokeLinecap="round"
         />
       )}
+
+      {/* Moustaches et sourcils */}
       {[-1, 1].map((s) => (
-        <path
-          key={`w${s}`}
-          d={`M ${CX + s * hr * 0.4} ${ny + 2} l ${s * hr * 0.85} -6 M ${CX + s * hr * 0.4} ${ny + 6} l ${s * hr * 0.88} 2 M ${CX + s * hr * 0.4} ${ny + 10} l ${s * hr * 0.8} 10`}
-          stroke={whisker}
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          opacity={0.85}
-        />
+        <g key={`w${s}`} stroke={whisker} strokeWidth={0.9} strokeLinecap="round" fill="none" opacity={0.9}>
+          <path d={`M ${CX + s * hr * 0.3} ${ny + 4} q ${s * hr * 0.6} -8 ${s * hr * 1.25} -6`} />
+          <path d={`M ${CX + s * hr * 0.3} ${ny + 6} q ${s * hr * 0.6} -2 ${s * hr * 1.3} 2`} />
+          <path d={`M ${CX + s * hr * 0.3} ${ny + 8} q ${s * hr * 0.55} 3 ${s * hr * 1.15} 10`} />
+          <path d={`M ${CX + s * ex * 0.7} ${ey - eh * 1.3} q ${s * 4} -8 ${s * 10} -12`} />
+          <path d={`M ${CX + s * ex * 1.05} ${ey - eh * 1.2} q ${s * 4} -6 ${s * 11} -8`} />
+        </g>
       ))}
 
       {front}

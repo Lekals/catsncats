@@ -1,6 +1,6 @@
 # Catsncats 🐱
 
-Jeu mobile-first de collection de chats : ouvre des coffres, collectionne 200 chats (Commun → Légendaire) et regarde-les se balader dans ta maison.
+Jeu mobile-first de collection de chats : ouvre des coffres, collectionne 100 chats (Commun → Légendaire) et regarde-les se balader dans ta maison.
 
 ![Aperçu](docs/apercu.jpg)
 
@@ -20,11 +20,15 @@ npm run build    # version de production dans dist/
 - Jusqu'à 10 chats dans la Maison (à choisir depuis la fiche d'un chat dans la Collection).
 - Sauvegarde automatique dans le `localStorage` du navigateur.
 
+## La Maison
+
+Sans qu'on les touche, les chats vivent leur vie : ils mangent à la gamelle, font la sieste sur le coussin, se font les griffes, jouent avec la pelote, se font des câlins, se lavent entre eux ou se courent après. Taper le sol les appelle, taper la pelote la lance.
+
 ## Organisation du code
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/data/cats.ts` | **Les 200 chats** : nom, rareté, description, apparence. Une ligne par chat. |
+| `src/data/cats.ts` | **Les 100 chats** : nom, rareté, description, apparence. Une ligne par chat. |
 | `src/data/rarities.ts` | Raretés, couleurs et probabilités. |
 | `src/data/types.ts` | Options d'apparence disponibles (motifs, silhouettes, yeux, accessoires). |
 | `src/cat/CatSvg.tsx` | Générateur SVG paramétrable qui dessine chaque chat. |
@@ -35,7 +39,7 @@ npm run build    # version de production dans dist/
 
 ### Ajouter un chat
 
-Dans `src/data/cats.ts`, copier une ligne et l'adapter :
+Dans `src/data/cats.ts`, copier une ligne et l'adapter. Pour voir tous les chats d'un coup pendant le développement, ouvrir `http://localhost:5173/?gallery`.
 
 ```ts
 cat('Patapouf', 'commun', 'Un gros câlin sur pattes.', { fur: F.gris, pattern: 'tigre', mark: F.fumee, eyes: E.ambre, body: 'gros' }),

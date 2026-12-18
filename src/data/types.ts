@@ -10,6 +10,7 @@ export type Pattern =
   | 'calico' // grandes taches de deux couleurs
   | 'points' // extrémités foncées (siamois)
   | 'chaussettes' // pattes blanches seulement
+  | 'masque' // corps blanc, calotte, oreilles, dos et queue de la couleur `mark`
 
 /** Silhouette générale. */
 export type Body = 'bebe' | 'maigre' | 'normal' | 'gros' | 'grand'
@@ -44,6 +45,8 @@ export type Accessory =
   | 'arc-en-ciel'
   | 'cape'
   | 'grelot-dore'
+  | 'moustache' // marque de couleur `mark` en forme de moustache sous la bouche
+  | 'tache-nez' // petite tache de couleur `mark` sous le nez
 
 export interface CatLook {
   /** Couleur principale du pelage. */
@@ -64,6 +67,8 @@ export interface CatLook {
   accessories?: Accessory[]
   /** Couleur de l'aura pour les chats spéciaux. */
   aura?: string
+  /** Liste blanche sur le front (entre les yeux). */
+  blaze?: boolean
 }
 
 export interface Cat {
