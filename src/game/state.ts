@@ -117,7 +117,11 @@ export function useGame() {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch {
+      /* stockage indisponible (navigation privée, iframe) : on joue sans sauvegarde */
+    }
   }, [state])
 
   useEffect(() => {

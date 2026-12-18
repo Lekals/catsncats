@@ -4,12 +4,24 @@
  */
 
 let ctx: AudioContext | null = null
-let muted = localStorage.getItem('catsncats-muted') === '1'
+function readMuted() {
+  try {
+    return localStorage.getItem('catsncats-muted') === '1'
+  } catch {
+    return false
+  }
+}
+
+let muted = readMuted()
 
 export const isMuted = () => muted
 export function setMuted(m: boolean) {
   muted = m
-  localStorage.setItem('catsncats-muted', m ? '1' : '0')
+  try {
+    localStorage.setItem('catsncats-muted', m ? '1' : '0')
+  } catch {
+    /* stockage indisponible */
+  }
 }
 
 function ac(): AudioContext | null {
